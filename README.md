@@ -103,14 +103,14 @@ python -m app.eval --output ../eval-report.json
 
 Per question it reports context hit, context recall (share of expected documents retrieved) and LLM-judge faithfulness; refusal cases are scored on whether the app declined (blocked by the input guardrail, or `low` confidence with no sources). Hit rate and faithfulness are averaged over answerable cases only.
 
-**Latest run** (14 Dec 2026, [report](./eval/reports/eval-report-2026-12-14.json)):
+**Latest run** (14 Dec 2026, [report](./eval/reports/eval-report-2026-12-14-2.json)):
 
 | Metric | Score |
 |---|---|
 | Context hit rate (16 answerable) | 1.00 |
 | Avg context recall | 1.00 |
 | Avg faithfulness | 1.00 |
-| Refusal accuracy (4 refusal cases) | 0.75 (3/4) |
+| Refusal accuracy (4 refusal cases) | 1.00 (4/4) |
 | False refusals | 0 |
 
 Caveats: the sample library is 5 single-chunk documents and retrieval returns the top 5 chunks, so every question retrieves the whole library — hit rate and recall can't fall below 1.0 until the library grows. The faithfulness judge is the same model that wrote the answers. The eval runs one retrieval + answer step (no planner or chat history).
