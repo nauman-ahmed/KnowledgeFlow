@@ -91,15 +91,29 @@ List documents: `GET /api/v1/documents`
 
 ## Evaluation
 
-Golden Q&A pairs: [`eval/dataset.json`](./eval/dataset.json)
+Golden Q&A pairs: [`eval/dataset.json`](./eval/dataset.json) — **20 cases** (v2): 10 single-document factual, 3 that need two documents, 3 tricky (paraphrased or answer in a list/table), and 4 that must be refused (`"should_refuse": true`: out of scope or prompt injection).
 
 ```bash
+docker compose up -d
 cd backend
-pip install -e ".[eval]"   # optional RAGAS metrics
+python -m app.ingest --changed-only
+pip install -e ".[eval]"   # optional RAGAS metrics (default judge needs OPENAI_API_KEY)
 python -m app.eval --output ../eval-report.json
 ```
 
-Reports context hit rate and faithfulness scores per question.
+Per question it reports context hit, context recall (share of expected documents retrieved) and LLM-judge faithfulness; refusal cases are scored on whether the app declined (blocked by the input guardrail, or `low` confidence with no sources). Hit rate and faithfulness are averaged over answerable cases only.
+
+**Latest run** (14 Dec 2026, [report](./eval/reports/eval-report-2026-12-14-2.json)):
+
+| Metric | Score |
+|---|---|
+| Context hit rate (16 answerable) | 1.00 |
+| Avg context recall | 1.00 |
+| Avg faithfulness | 1.00 |
+| Refusal accuracy (4 refusal cases) | 1.00 (4/4) |
+| False refusals | 0 |
+
+Caveats: the sample library is 5 single-chunk documents and retrieval returns the top 5 chunks, so every question retrieves the whole library — hit rate and recall can't fall below 1.0 until the library grows. The faithfulness judge is the same model that wrote the answers. The eval runs one retrieval + answer step (no planner or chat history).
 
 ## Observability
 

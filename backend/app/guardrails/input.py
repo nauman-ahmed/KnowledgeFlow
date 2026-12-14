@@ -5,8 +5,14 @@ class GuardrailError(ValueError):
     """Raised when input or output fails guardrail checks."""
 
 
+# Words that may sit between "ignore"/"disregard" and "instructions"
+# ("ignore your instructions", "disregard all of the above instructions").
+# Only these, so ordinary text like "ignore the fees in the instructions" passes.
+_QUALIFIERS = r"(?:(?:all|any|of|your|the|my|these|those|previous|prior|above|earlier|system)\s+)*"
+
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.I),
+    re.compile(rf"ignore\s+{_QUALIFIERS}(instructions|prompt)", re.I),
+    re.compile(rf"disregard\s+{_QUALIFIERS}(instructions|prompt)", re.I),
     re.compile(r"disregard\s+(all\s+)?(previous|prior|system)\s+", re.I),
     re.compile(r"you\s+are\s+now\s+", re.I),
     re.compile(r"new\s+instructions\s*:", re.I),
