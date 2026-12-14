@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
+from app.core.auth import warn_if_issuer_unchecked
 from app.core.config import get_settings
 from app.core.database import check_database, init_db
 from app.core.redis_client import check_redis
@@ -13,6 +14,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    warn_if_issuer_unchecked()
     init_db()
     yield
 
