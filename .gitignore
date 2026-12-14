@@ -5,6 +5,7 @@ node_modules/
 
 # Documentation (local specs / progress — not versioned)
 doc/
+TECHNICAL_REFERENCE.md
 
 # Python
 __pycache__/
