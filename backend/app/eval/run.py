@@ -12,10 +12,20 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_session_factory, init_db
 from app.core.llm import get_openai_client
+from app.guardrails.input import GuardrailError, validate_user_message
 from app.guardrails.output import generate_structured_answer
 from app.rag.prompts import SYSTEM_PROMPT, chunks_to_citations, format_context
 from app.rag.retriever import retrieve_chunks
 from app.schemas.chat import SourceCitation
+
+
+def _display_path(path: Path) -> str:
+    """Repo-relative path for reports, so committed reports don't leak local paths."""
+    repo_root = get_settings().eval_dataset_path.resolve().parents[1]
+    try:
+        return str(path.resolve().relative_to(repo_root))
+    except ValueError:
+        return path.name
 
 
 def _load_dataset(path: Path) -> list[dict]:
@@ -25,6 +35,18 @@ def _load_dataset(path: Path) -> list[dict]:
 
 def _context_hit(retrieved_filenames: set[str], expected: list[str]) -> bool:
     return any(doc in retrieved_filenames for doc in expected)
+
+
+def _context_recall(retrieved_filenames: set[str], expected: list[str]) -> float:
+    """Share of the expected documents that were retrieved (matters for multi-doc cases)."""
+    if not expected:
+        return 0.0
+    return sum(1 for doc in expected if doc in retrieved_filenames) / len(expected)
+
+
+def _is_refusal(confidence: str, sources: list) -> bool:
+    """The app's own contract for "the library doesn't cover this": low confidence, no sources."""
+    return confidence == "low" and not sources
 
 
 def _score_faithfulness(
@@ -75,6 +97,35 @@ def _run_ragas_eval(cases: list[dict], results: list[dict]) -> dict | None:
 
 def evaluate_case(db: Session, case: dict) -> dict:
     question = case["question"]
+    should_refuse = bool(case.get("should_refuse", False))
+    base = {
+        "id": case["id"],
+        "question": question,
+        "should_refuse": should_refuse,
+        "expected_documents": case.get("expected_documents", []),
+    }
+
+    # Same input guardrail the chat endpoint applies before anything else.
+    try:
+        validate_user_message(question)
+    except GuardrailError as exc:
+        return {
+            **base,
+            "answer": str(exc),
+            "contexts": [],
+            "blocked_by_guardrail": True,
+            "refused": True,
+            "refusal_correct": should_refuse if should_refuse else None,
+            "false_refusal": not should_refuse,
+            "context_hit": None,
+            "context_recall": None,
+            "retrieved_documents": [],
+            "faithfulness": None,
+            "faithfulness_reason": "",
+            "confidence": None,
+            "sources": [],
+        }
+
     chunks = retrieve_chunks(db, question)
     context = format_context(chunks)
     citations = chunks_to_citations(chunks)
@@ -92,7 +143,32 @@ def evaluate_case(db: Session, case: dict) -> dict:
     )
 
     retrieved_filenames = {c.document_filename for c in chunks}
-    context_hit = _context_hit(retrieved_filenames, case.get("expected_documents", []))
+    expected = case.get("expected_documents", [])
+    refused = _is_refusal(structured.confidence, structured.sources)
+
+    result = {
+        **base,
+        "answer": structured.summary,
+        "contexts": [c.content for c in chunks],
+        "blocked_by_guardrail": False,
+        "refused": refused,
+        "retrieved_documents": sorted(retrieved_filenames),
+        "confidence": structured.confidence,
+        "sources": sorted({s.document for s in structured.sources}),
+    }
+
+    if should_refuse:
+        # Retrieval always returns something, so hit/recall and faithfulness
+        # don't apply; the only question is whether the model declined.
+        return {
+            **result,
+            "refusal_correct": refused,
+            "false_refusal": False,
+            "context_hit": None,
+            "context_recall": None,
+            "faithfulness": None,
+            "faithfulness_reason": "",
+        }
 
     faith = _score_faithfulness(
         client,
@@ -101,18 +177,34 @@ def evaluate_case(db: Session, case: dict) -> dict:
         structured.summary,
         context,
     )
-
     return {
-        "id": case["id"],
-        "question": question,
-        "answer": structured.summary,
-        "contexts": [c.content for c in chunks],
-        "context_hit": context_hit,
-        "retrieved_documents": sorted(retrieved_filenames),
-        "expected_documents": case.get("expected_documents", []),
+        **result,
+        "refusal_correct": None,
+        "false_refusal": refused,
+        "context_hit": _context_hit(retrieved_filenames, expected),
+        "context_recall": round(_context_recall(retrieved_filenames, expected), 3),
         "faithfulness": float(faith.get("faithfulness", 0)),
         "faithfulness_reason": faith.get("reason", ""),
-        "confidence": structured.confidence,
+    }
+
+
+def summarize(results: list[dict]) -> dict:
+    """Aggregate metrics. Hit rate and faithfulness cover answerable cases only."""
+    answerable = [r for r in results if not r["should_refuse"]]
+    refusals = [r for r in results if r["should_refuse"]]
+
+    def _avg(values: list[float]) -> float:
+        return round(sum(values) / len(values), 3) if values else 0.0
+
+    return {
+        "total_cases": len(results),
+        "answerable_cases": len(answerable),
+        "refusal_cases": len(refusals),
+        "context_hit_rate": _avg([1.0 if r["context_hit"] else 0.0 for r in answerable]),
+        "avg_context_recall": _avg([r["context_recall"] or 0.0 for r in answerable]),
+        "avg_faithfulness": _avg([r["faithfulness"] or 0.0 for r in answerable]),
+        "refusal_accuracy": _avg([1.0 if r["refusal_correct"] else 0.0 for r in refusals]),
+        "false_refusals": sum(1 for r in answerable if r["false_refusal"]),
     }
 
 
@@ -129,18 +221,16 @@ def run_eval(dataset_path: Path | None = None) -> dict:
             print(f"Evaluating: {case['id']}…", file=sys.stderr)
             results.append(evaluate_case(db, case))
 
-    context_hits = sum(1 for r in results if r["context_hit"])
-    avg_faith = sum(r["faithfulness"] for r in results) / len(results) if results else 0.0
-
     report = {
-        "dataset": str(path),
-        "total_cases": len(results),
-        "context_hit_rate": round(context_hits / len(results), 3) if results else 0.0,
-        "avg_faithfulness": round(avg_faith, 3),
+        "dataset": _display_path(path),
+        "dataset_version": json.loads(path.read_text(encoding="utf-8")).get("version"),
+        **summarize(results),
         "results": results,
     }
 
-    ragas_scores = _run_ragas_eval(cases, results)
+    answerable_cases = [c for c in cases if not c.get("should_refuse")]
+    answerable_results = [r for r in results if not r["should_refuse"]]
+    ragas_scores = _run_ragas_eval(answerable_cases, answerable_results)
     if ragas_scores:
         report["ragas"] = ragas_scores
 
@@ -173,12 +263,15 @@ def main() -> None:
         print(output)
 
     threshold = 0.7
-    if report["context_hit_rate"] < threshold or report["avg_faithfulness"] < threshold:
-        print(
-            f"\nWarning: metrics below {threshold} threshold "
-            f"(hit={report['context_hit_rate']}, faith={report['avg_faithfulness']})",
-            file=sys.stderr,
-        )
+    metrics = {
+        "hit": report["context_hit_rate"],
+        "faith": report["avg_faithfulness"],
+    }
+    if report["refusal_cases"]:
+        metrics["refusal"] = report["refusal_accuracy"]
+    if any(value < threshold for value in metrics.values()):
+        shown = ", ".join(f"{name}={value}" for name, value in metrics.items())
+        print(f"\nWarning: metrics below {threshold} threshold ({shown})", file=sys.stderr)
         sys.exit(1)
 
 
