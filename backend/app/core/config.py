@@ -59,6 +59,9 @@ class Settings(BaseSettings):
         ),
     )
     clerk_jwks_url_override: str | None = Field(default=None, validation_alias="CLERK_JWKS_URL")
+    # Expected `iss` of Clerk session tokens (the Frontend API URL). Optional:
+    # when unset it is derived from the publishable key.
+    clerk_jwt_issuer_override: str | None = Field(default=None, validation_alias="CLERK_JWT_ISSUER")
 
     # Qwen / Model Studio — OpenAI-compatible API (M2+)
     dashscope_api_key: str | None = None
@@ -116,6 +119,9 @@ class Settings(BaseSettings):
 
     @property
     def clerk_jwt_issuer(self) -> str | None:
+        if self.clerk_jwt_issuer_override:
+            # Clerk's `iss` has no trailing slash; tolerate one in the setting.
+            return self.clerk_jwt_issuer_override.rstrip("/")
         domain = self.clerk_frontend_domain
         if domain:
             return f"https://{domain}"
