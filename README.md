@@ -2,6 +2,20 @@
 
 ChatGPT-style AI assistant backed by a **single curated document library**. Documents live in `content/` and are ingested by the system (not uploaded by end users). Users chat and receive grounded, cited answers via RAG and a LangGraph agent.
 
+## Demo
+
+![KnowledgeFlow demo: grounded answer with live agent steps and a cited source, a follow-up that uses chat history, a low-confidence reply to an out-of-scope question, and a blocked prompt-injection attempt](./portfolio/KnowledgeFlow-demo-2026-12-14.gif)
+
+32-second walkthrough of the live app ([MP4](./portfolio/KnowledgeFlow-demo-2026-12-14.mp4)):
+
+1. A question answered from the library, with live agent steps, a confidence badge and a cited source.
+2. Opening the citation to see the exact excerpt.
+3. A follow-up ("How would *that* be different…") answered using the conversation history.
+4. An out-of-scope question ("current price of Bitcoin") answered honestly with low confidence and no sources.
+5. A prompt-injection attempt blocked by the input guardrail.
+
+Live: [knowledge-flow-nine.vercel.app](https://knowledge-flow-nine.vercel.app) (sign-in required; the free API may take up to a minute to wake).
+
 ## Stack
 
 | Layer | Tech |
