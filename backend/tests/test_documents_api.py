@@ -1,5 +1,9 @@
+from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 
+from app.core import auth
 from app.main import app
 
 client = TestClient(app)
@@ -20,3 +24,10 @@ def test_document_stats() -> None:
     data = response.json()
     assert "documents_total" in data
     assert "chunks_total" in data
+
+
+@pytest.mark.parametrize("path", ["", "/stats/summary", "/some-id"])
+def test_documents_require_login(path: str, monkeypatch) -> None:
+    app.dependency_overrides.clear()  # drop the logged-in test user
+    monkeypatch.setattr(auth, "get_settings", lambda: SimpleNamespace(clerk_secret_key="sk"))
+    assert client.get(f"/api/v1/documents{path}").status_code == 401

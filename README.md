@@ -101,6 +101,34 @@ python -m app.ingest --changed-only  # skip unchanged (content hash)
 
 List documents: `GET /api/v1/documents`
 
+## MCP server
+
+Any [MCP](https://modelcontextprotocol.io) client, such as Claude Desktop, can search the library through a read-only local server ([`backend/app/mcp_server.py`](./backend/app/mcp_server.py)):
+
+| Tool | Returns |
+|------|---------|
+| `search_library(query, limit=3)` | Matching excerpts, best first, with source filename and similarity score |
+| `list_documents()` | Documents available to search |
+
+```bash
+cd backend && pip install -e ".[mcp]"
+```
+
+Add it to the client's MCP config, with Postgres running and the documents ingested:
+
+```json
+{
+  "mcpServers": {
+    "knowledgeflow": {
+      "command": "/path/to/KnowledgeFlow/backend/.venv/bin/python",
+      "args": ["-m", "app.mcp_server"]
+    }
+  }
+}
+```
+
+It uses the stdio transport: the client starts it as a local process, so no network endpoint is exposed. It reuses the retrieval code behind the chat, and the client's own model writes the answer.
+
 ## Evaluation
 
 Golden Q&A pairs: [`eval/dataset.json`](./eval/dataset.json) — **20 cases** (v2): 10 single-document factual, 3 that need two documents, 3 tricky (paraphrased or answer in a list/table), and 4 that must be refused (`"should_refuse": true`: out of scope or prompt injection).
