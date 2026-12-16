@@ -27,8 +27,6 @@ Live: [knowledge-flow-nine.vercel.app](https://knowledge-flow-nine.vercel.app) (
 | Eval | RAGAS + LLM faithfulness judge |
 | Deploy | Vercel (frontend), Render (API) |
 
-**Docs:** [`doc/PROJECT_GUIDE.md`](./doc/PROJECT_GUIDE.md) · [`doc/architecture.md`](./doc/architecture.md) · [`doc/PROGRESS.md`](./doc/PROGRESS.md)
-
 ## Architecture
 
 ```
@@ -66,7 +64,7 @@ Postgres (with pgvector) on `localhost:5433`, Redis on `localhost:6379`.
 
 ```bash
 cp .env.example .env
-# Edit .env — Clerk, DashScope/Qwen keys (see doc/openai.md), Langfuse (optional)
+# Edit .env — Clerk, DashScope/Qwen keys, Langfuse (optional)
 
 ln -sf ../.env frontend/.env.local
 ```
@@ -144,8 +142,6 @@ Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` in `.e
 
 Set `CORS_ORIGINS=https://your-app.vercel.app` on the API.
 
-See [`doc/architecture.md`](./doc/architecture.md) for full deployment notes.
-
 ## Lint & test
 
 ```bash
@@ -155,7 +151,7 @@ cd frontend && npm run lint && npm run build
 
 ## Project status
 
-All milestones **M0–M6** complete. See [`doc/PROGRESS.md`](./doc/PROGRESS.md) for the live checklist.
+All milestones **M0–M6** complete.
 
 ## Repository layout
 
@@ -166,6 +162,5 @@ KnowledgeFlow/
 ├── frontend/         # Next.js app
 ├── backend/          # FastAPI + LangGraph
 ├── docker/           # DB init scripts
-├── doc/              # Specs, architecture, progress
 └── docker-compose.yml
 ```
