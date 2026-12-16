@@ -38,6 +38,11 @@ def ingest_file(session: Session, path: Path, *, changed_only: bool) -> IngestRe
         ).scalar_one_or_none()
         if existing and existing.status == "ready" and changed_only:
             return IngestResult(rel, "skipped", "unchanged")
+        if existing is None:
+            # Edited file: update its row, or the old version stays searchable.
+            existing = session.scalars(
+                select(Document).where(Document.filename == path.name)
+            ).first()
 
         lcdocs = load_file(path)
         chunks_lcdoc = split_documents(lcdocs)

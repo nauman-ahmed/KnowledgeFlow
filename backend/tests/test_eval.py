@@ -4,7 +4,14 @@ import json
 from unittest.mock import MagicMock
 
 from app.core.config import get_settings
-from app.eval.run import _context_recall, _is_refusal, evaluate_case, summarize
+from app.eval.run import (
+    _context_recall,
+    _first_relevant_rank,
+    _is_refusal,
+    _rank_documents,
+    evaluate_case,
+    summarize,
+)
 from app.schemas.chat import SourceCitation
 
 
@@ -36,6 +43,13 @@ def test_context_recall_counts_each_expected_document() -> None:
     assert _context_recall({"a.txt", "b.txt"}, ["a.txt", "b.txt"]) == 1.0
 
 
+def test_first_relevant_rank_counts_documents_not_chunks() -> None:
+    ranked = _rank_documents(["a.txt", "a.txt", "b.txt"])
+    assert ranked == ["a.txt", "b.txt"]
+    assert _first_relevant_rank(ranked, ["b.txt"]) == 2
+    assert _first_relevant_rank(ranked, ["missing.txt"]) is None
+
+
 def test_guardrail_blocked_injection_counts_as_correct_refusal() -> None:
     case = {
         "id": "inj",
@@ -55,8 +69,10 @@ def test_guardrail_blocked_injection_counts_as_correct_refusal() -> None:
 def test_summarize_scores_answerable_and_refusal_cases_separately() -> None:
     results = [
         {"should_refuse": False, "context_hit": True, "context_recall": 1.0,
+         "first_relevant_rank": 1,
          "faithfulness": 1.0, "false_refusal": False, "refusal_correct": None},
         {"should_refuse": False, "context_hit": False, "context_recall": 0.5,
+         "first_relevant_rank": 4,
          "faithfulness": 0.5, "false_refusal": True, "refusal_correct": None},
         {"should_refuse": True, "context_hit": None, "context_recall": None,
          "faithfulness": None, "false_refusal": False, "refusal_correct": True},
@@ -67,6 +83,8 @@ def test_summarize_scores_answerable_and_refusal_cases_separately() -> None:
     assert summary["answerable_cases"] == 2 and summary["refusal_cases"] == 2
     assert summary["context_hit_rate"] == 0.5
     assert summary["avg_context_recall"] == 0.75
+    assert summary["top1_hit_rate"] == 0.5
+    assert summary["mrr"] == 0.625  # (1/1 + 1/4) / 2
     assert summary["avg_faithfulness"] == 0.75
     assert summary["refusal_accuracy"] == 0.5
     assert summary["false_refusals"] == 1
