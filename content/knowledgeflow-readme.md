@@ -15,6 +15,8 @@ This folder holds **curated source documents** for the knowledge assistant. Topi
 
 ## Sample files (M0)
 
+These are the original sample files. The library has grown since; list the documents to see everything in it.
+
 | File | Topic |
 |------|--------|
 | intro-to-investing.md | Finance basics |

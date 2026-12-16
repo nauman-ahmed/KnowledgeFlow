@@ -131,7 +131,7 @@ It uses the stdio transport: the client starts it as a local process, so no netw
 
 ## Evaluation
 
-Golden Q&A pairs: [`eval/dataset.json`](./eval/dataset.json) — **20 cases** (v2): 10 single-document factual, 3 that need two documents, 3 tricky (paraphrased or answer in a list/table), and 4 that must be refused (`"should_refuse": true`: out of scope or prompt injection).
+Golden Q&A pairs: [`eval/dataset.json`](./eval/dataset.json) — **40 cases** (v3) over a 30-document library: 26 single-document questions, many worded differently from the source, 5 that need two documents, 3 tricky (paraphrased or answer in a list/table), and 6 that must be refused (`"should_refuse": true`: out of scope or prompt injection).
 
 ```bash
 docker compose up -d
@@ -141,19 +141,23 @@ pip install -e ".[eval]"   # optional RAGAS metrics (default judge needs OPENAI_
 python -m app.eval --output ../eval-report.json
 ```
 
-Per question it reports context hit, context recall (share of expected documents retrieved) and LLM-judge faithfulness; refusal cases are scored on whether the app declined (blocked by the input guardrail, or `low` confidence with no sources). Hit rate and faithfulness are averaged over answerable cases only.
+Per question it reports context hit, context recall (share of expected documents retrieved), the rank of the first expected document (top-1 hit rate and mean reciprocal rank) and LLM-judge faithfulness; refusal cases are scored on whether the app declined (blocked by the input guardrail, or `low` confidence with no sources). Retrieval and faithfulness scores are averaged over answerable cases only.
 
-**Latest run** (14 Dec 2026, [report](./eval/reports/eval-report-2026-12-14-2.json)):
+**Latest run** (17 Dec 2026, [report](./eval/reports/eval-report-2026-12-17.json)):
 
 | Metric | Score |
 |---|---|
-| Context hit rate (16 answerable) | 1.00 |
+| Expected document ranked first (34 answerable) | 0.91 (31/34) |
+| Mean reciprocal rank | 0.96 |
+| Expected document in the top 5 | 1.00 |
 | Avg context recall | 1.00 |
 | Avg faithfulness | 1.00 |
-| Refusal accuracy (4 refusal cases) | 1.00 (4/4) |
+| Refusal accuracy (6 refusal cases) | 1.00 (6/6) |
 | False refusals | 0 |
 
-Caveats: the sample library is 5 single-chunk documents and retrieval returns the top 5 chunks, so every question retrieves the whole library — hit rate and recall can't fall below 1.0 until the library grows. The faithfulness judge is the same model that wrote the answers. The eval runs one retrieval + answer step (no planner or chat history).
+In the three misses the right document came second, behind a close neighbour, and the answer still cited it.
+
+Caveats: 30 single-chunk documents is still a small library. The faithfulness judge is the same model that wrote the answers and sees only the first 3,000 characters of context. The eval runs one retrieval + answer step (no planner or chat history).
 
 ## Observability
 

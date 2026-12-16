@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -14,6 +15,7 @@ from app.core.database import get_session_factory, init_db
 from app.core.llm import get_openai_client
 from app.guardrails.input import GuardrailError, validate_user_message
 from app.guardrails.output import generate_structured_answer
+from app.models import DocumentChunk
 from app.rag.prompts import SYSTEM_PROMPT, chunks_to_citations, format_context
 from app.rag.retriever import retrieve_chunks
 from app.schemas.chat import SourceCitation
@@ -42,6 +44,16 @@ def _context_recall(retrieved_filenames: set[str], expected: list[str]) -> float
     if not expected:
         return 0.0
     return sum(1 for doc in expected if doc in retrieved_filenames) / len(expected)
+
+
+def _rank_documents(filenames: list[str]) -> list[str]:
+    """Distinct documents in retrieval order (one document can return several chunks)."""
+    return list(dict.fromkeys(filenames))
+
+
+def _first_relevant_rank(ranked: list[str], expected: list[str]) -> int | None:
+    """1-based position of the first expected document, or None if it was not retrieved."""
+    return next((i for i, doc in enumerate(ranked, start=1) if doc in expected), None)
 
 
 def _is_refusal(confidence: str, sources: list) -> bool:
@@ -119,6 +131,7 @@ def evaluate_case(db: Session, case: dict) -> dict:
             "false_refusal": not should_refuse,
             "context_hit": None,
             "context_recall": None,
+            "first_relevant_rank": None,
             "retrieved_documents": [],
             "faithfulness": None,
             "faithfulness_reason": "",
@@ -142,7 +155,8 @@ def evaluate_case(db: Session, case: dict) -> dict:
         fallback_sources=fallback_sources,
     )
 
-    retrieved_filenames = {c.document_filename for c in chunks}
+    ranked_documents = _rank_documents([c.document_filename for c in chunks])
+    retrieved_filenames = set(ranked_documents)
     expected = case.get("expected_documents", [])
     refused = _is_refusal(structured.confidence, structured.sources)
 
@@ -152,7 +166,7 @@ def evaluate_case(db: Session, case: dict) -> dict:
         "contexts": [c.content for c in chunks],
         "blocked_by_guardrail": False,
         "refused": refused,
-        "retrieved_documents": sorted(retrieved_filenames),
+        "retrieved_documents": ranked_documents,
         "confidence": structured.confidence,
         "sources": sorted({s.document for s in structured.sources}),
     }
@@ -166,6 +180,7 @@ def evaluate_case(db: Session, case: dict) -> dict:
             "false_refusal": False,
             "context_hit": None,
             "context_recall": None,
+            "first_relevant_rank": None,
             "faithfulness": None,
             "faithfulness_reason": "",
         }
@@ -183,6 +198,7 @@ def evaluate_case(db: Session, case: dict) -> dict:
         "false_refusal": refused,
         "context_hit": _context_hit(retrieved_filenames, expected),
         "context_recall": round(_context_recall(retrieved_filenames, expected), 3),
+        "first_relevant_rank": _first_relevant_rank(ranked_documents, expected),
         "faithfulness": float(faith.get("faithfulness", 0)),
         "faithfulness_reason": faith.get("reason", ""),
     }
@@ -193,6 +209,8 @@ def summarize(results: list[dict]) -> dict:
     answerable = [r for r in results if not r["should_refuse"]]
     refusals = [r for r in results if r["should_refuse"]]
 
+    ranks = [r["first_relevant_rank"] for r in answerable]
+
     def _avg(values: list[float]) -> float:
         return round(sum(values) / len(values), 3) if values else 0.0
 
@@ -202,6 +220,8 @@ def summarize(results: list[dict]) -> dict:
         "refusal_cases": len(refusals),
         "context_hit_rate": _avg([1.0 if r["context_hit"] else 0.0 for r in answerable]),
         "avg_context_recall": _avg([r["context_recall"] or 0.0 for r in answerable]),
+        "top1_hit_rate": _avg([1.0 if rank == 1 else 0.0 for rank in ranks]),
+        "mrr": _avg([1.0 / rank if rank else 0.0 for rank in ranks]),
         "avg_faithfulness": _avg([r["faithfulness"] or 0.0 for r in answerable]),
         "refusal_accuracy": _avg([1.0 if r["refusal_correct"] else 0.0 for r in refusals]),
         "false_refusals": sum(1 for r in answerable if r["false_refusal"]),
@@ -217,6 +237,7 @@ def run_eval(dataset_path: Path | None = None) -> dict:
     results: list[dict] = []
     SessionLocal = get_session_factory()
     with SessionLocal() as db:
+        library_chunks = db.scalar(select(func.count()).select_from(DocumentChunk)) or 0
         for case in cases:
             print(f"Evaluating: {case['id']}…", file=sys.stderr)
             results.append(evaluate_case(db, case))
@@ -224,6 +245,9 @@ def run_eval(dataset_path: Path | None = None) -> dict:
     report = {
         "dataset": _display_path(path),
         "dataset_version": json.loads(path.read_text(encoding="utf-8")).get("version"),
+        # Retrieval scores only mean something when the library is larger than top_k.
+        "library_chunks": library_chunks,
+        "top_k": settings.rag_top_k,
         **summarize(results),
         "results": results,
     }
