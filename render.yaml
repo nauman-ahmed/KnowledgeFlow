@@ -4,7 +4,7 @@
 
 databases:
   - name: knowledgeflow-db
-    plan: free
+    plan: 0.1c-256mb # paid: the free plan is deleted after 30 days
     region: frankfurt
     databaseName: knowledgeflow
     user: knowledgeflow
