@@ -169,6 +169,8 @@ Caveats: 30 single-chunk documents is still a small library. The faithfulness ju
 
 Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` in `.env`. Each chat request creates a Langfuse trace with agent step spans and retrieval metadata.
 
+[Watch a 63-second walkthrough](./portfolio/KnowledgeFlow-langfuse-demo-2026-12-17.mp4): finding out why one question went unanswered, using real traces from the live app.
+
 ## Deployment
 
 | Service | Platform | Config |
