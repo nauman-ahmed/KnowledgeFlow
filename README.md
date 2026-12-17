@@ -127,6 +127,12 @@ Add it to the client's MCP config, with Postgres running and the documents inges
 }
 ```
 
+To try it without an MCP app, [`examples/mcp_demo.py`](./backend/examples/mcp_demo.py) is a minimal client in which a model picks the tools and answers from the results ([68-second video](./portfolio/KnowledgeFlow-mcp-demo-2026-12-17.mp4), real output with the waiting time shortened):
+
+```bash
+cd backend && python examples/mcp_demo.py "How long until my money doubles at 6% a year?"
+```
+
 It uses the stdio transport: the client starts it as a local process, so no network endpoint is exposed. It reuses the retrieval code behind the chat, and the client's own model writes the answer.
 
 ## Evaluation
